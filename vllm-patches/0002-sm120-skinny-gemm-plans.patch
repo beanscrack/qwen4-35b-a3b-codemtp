@@ -1,0 +1,105 @@
+--- a/vllm/models/qwen4_exp/nvidia/low_latency_gemm.py	2026-12-05 04:09:38.397050491 +0000
++++ b/vllm/models/qwen4_exp/nvidia/low_latency_gemm.py	2026-12-05 04:09:38.401050530 +0000
+@@ -429,6 +429,94 @@
+ }
+ 
+ 
++QWEN4_EXP_SM120_GEMM_PLANS: dict[tuple[int, int], dict[int, SkinnyGemmConfig]] = {
++    # Qwen4-35B-A3B BF16 layers at TP=1 on RTX PRO 6000 (SM120); entries kept only where
++    # vLLM's CuTe skinny GEMM beats cuBLAS by >= 5% (L2-flushed, CUDA-graph timed).
++    (248320, 2048): {
++        1: SkinnyGemmConfig(1, 32, 2, k_unroll=4, vector_width=2, static_k=2048),  # 579.9 vs cuBLAS 690.0 us
++        2: SkinnyGemmConfig(2, 32, 2, k_unroll=4, vector_width=2, static_k=2048),  # 582.2 vs cuBLAS 620.1 us
++    },
++    (10240, 2048): {
++        1: SkinnyGemmConfig(1, 32, 4, k_unroll=2, static_k=2048),  # 20.9 vs cuBLAS 28.7 us
++        2: SkinnyGemmConfig(2, 32, 4, k_unroll=2, static_k=2048),  # 20.9 vs cuBLAS 28.4 us
++        3: SkinnyGemmConfig(3, 32, 4, k_unroll=2, static_k=2048),  # 21.3 vs cuBLAS 28.4 us
++        4: SkinnyGemmConfig(4, 32, 4, k_unroll=2, static_k=2048),  # 22.3 vs cuBLAS 28.5 us
++        8: SkinnyGemmConfig(8, 32, 4, k_unroll=2, static_k=2048),  # 25.0 vs cuBLAS 28.8 us
++    },
++    (9856, 2048): {
++        1: SkinnyGemmConfig(1, 32, 4, k_unroll=2, static_k=2048),  # 20.2 vs cuBLAS 27.9 us
++        2: SkinnyGemmConfig(2, 32, 4, k_unroll=2, static_k=2048),  # 20.1 vs cuBLAS 27.5 us
++        3: SkinnyGemmConfig(3, 32, 4, k_unroll=2, static_k=2048),  # 20.5 vs cuBLAS 27.5 us
++        4: SkinnyGemmConfig(4, 32, 4, k_unroll=2, static_k=2048),  # 21.5 vs cuBLAS 27.6 us
++        8: SkinnyGemmConfig(8, 32, 4, k_unroll=2, static_k=2048),  # 24.3 vs cuBLAS 28.0 us
++    },
++    (2048, 4096): {
++        1: SkinnyGemmConfig(1, 64, 1, k_unroll=4, static_k=4096),  # 9.2 vs cuBLAS 12.8 us
++        2: SkinnyGemmConfig(2, 64, 1, k_unroll=4, static_k=4096),  # 9.5 vs cuBLAS 13.1 us
++        3: SkinnyGemmConfig(3, 64, 1, k_unroll=4, static_k=4096),  # 9.5 vs cuBLAS 13.1 us
++        4: SkinnyGemmConfig(4, 64, 1, k_unroll=4, static_k=4096),  # 9.6 vs cuBLAS 13.1 us
++        8: SkinnyGemmConfig(8, 64, 1, k_unroll=4, static_k=4096),  # 11.0 vs cuBLAS 13.6 us
++        12: SkinnyGemmConfig(12, 64, 4, static_k=4096),  # 12.1 vs cuBLAS 13.6 us
++    },
++    (2048, 2048): {
++        1: SkinnyGemmConfig(1, 32, 2, k_unroll=2, static_k=2048),  # 5.3 vs cuBLAS 8.1 us
++        2: SkinnyGemmConfig(2, 32, 2, k_unroll=2, static_k=2048),  # 5.5 vs cuBLAS 8.0 us
++        3: SkinnyGemmConfig(3, 32, 2, k_unroll=2, static_k=2048),  # 5.6 vs cuBLAS 8.1 us
++        4: SkinnyGemmConfig(4, 32, 2, k_unroll=2, static_k=2048),  # 6.1 vs cuBLAS 8.1 us
++        8: SkinnyGemmConfig(8, 32, 2, k_unroll=2, static_k=2048),  # 6.7 vs cuBLAS 7.9 us
++        12: SkinnyGemmConfig(12, 32, 2, k_unroll=2, static_k=2048),  # 7.4 vs cuBLAS 8.2 us
++    },
++    (272, 8192): {
++        1: SkinnyGemmConfig(1, 64, 2, k_unroll=4, static_k=8192),  # 3.8 vs cuBLAS 5.3 us
++        2: SkinnyGemmConfig(2, 64, 2, k_unroll=4, static_k=8192),  # 4.0 vs cuBLAS 5.3 us
++        3: SkinnyGemmConfig(3, 64, 2, k_unroll=4, static_k=8192),  # 4.3 vs cuBLAS 5.5 us
++        4: SkinnyGemmConfig(4, 64, 2, k_unroll=4, static_k=8192),  # 5.0 vs cuBLAS 5.3 us
++    },
++    (256, 8192): {
++        1: SkinnyGemmConfig(1, 64, 2, k_unroll=4, static_k=8192),  # 3.6 vs cuBLAS 5.4 us
++        2: SkinnyGemmConfig(2, 64, 2, k_unroll=4, static_k=8192),  # 3.8 vs cuBLAS 5.2 us
++        3: SkinnyGemmConfig(3, 64, 2, k_unroll=4, static_k=8192),  # 4.0 vs cuBLAS 5.3 us
++        4: SkinnyGemmConfig(4, 64, 2, k_unroll=4, static_k=8192),  # 4.8 vs cuBLAS 5.2 us
++    },
++    (1024, 2048): {
++        1: SkinnyGemmConfig(1, 32, 1, k_unroll=2, static_k=2048),  # 3.4 vs cuBLAS 5.1 us
++        2: SkinnyGemmConfig(2, 32, 1, k_unroll=2, static_k=2048),  # 3.6 vs cuBLAS 5.1 us
++        3: SkinnyGemmConfig(3, 32, 1, k_unroll=2, static_k=2048),  # 4.2 vs cuBLAS 5.1 us
++        4: SkinnyGemmConfig(4, 32, 1, k_unroll=2, static_k=2048),  # 3.7 vs cuBLAS 5.2 us
++        8: SkinnyGemmConfig(8, 32, 1, k_unroll=2, static_k=2048),  # 3.9 vs cuBLAS 5.3 us
++        12: SkinnyGemmConfig(12, 32, 1, k_unroll=2, static_k=2048),  # 5.4 vs cuBLAS 5.7 us
++    },
++    (640, 2048): {
++        1: SkinnyGemmConfig(1, 32, 1, k_unroll=2, static_k=2048),  # 2.5 vs cuBLAS 3.7 us
++        2: SkinnyGemmConfig(2, 32, 1, k_unroll=2, static_k=2048),  # 2.7 vs cuBLAS 4.3 us
++        3: SkinnyGemmConfig(3, 32, 1, k_unroll=2, static_k=2048),  # 3.3 vs cuBLAS 4.3 us
++        4: SkinnyGemmConfig(4, 32, 1, k_unroll=2, static_k=2048),  # 2.9 vs cuBLAS 4.5 us
++        8: SkinnyGemmConfig(8, 32, 1, k_unroll=2, static_k=2048),  # 3.7 vs cuBLAS 4.6 us
++        12: SkinnyGemmConfig(12, 32, 1, k_unroll=2, static_k=2048),  # 4.5 vs cuBLAS 4.8 us
++    },
++    (2048, 512): {
++        1: SkinnyGemmConfig(1, 128, 4, k_unroll=2, vector_width=2),  # 2.5 vs cuBLAS 4.1 us
++        2: SkinnyGemmConfig(2, 64, 2, k_unroll=2),  # 2.6 vs cuBLAS 2.9 us
++        3: SkinnyGemmConfig(3, 64, 2, k_unroll=2),  # 2.7 vs cuBLAS 2.9 us
++    },
++    (256, 2048): {
++        1: SkinnyGemmConfig(1, 32, 1, k_unroll=2, static_k=2048),  # 1.8 vs cuBLAS 2.7 us
++        2: SkinnyGemmConfig(2, 256, 1),  # 1.9 vs cuBLAS 12.9 us
++        3: SkinnyGemmConfig(3, 128, 4, k_unroll=4, vector_width=4, static_k=2048),  # 2.2 vs cuBLAS 12.9 us
++        4: SkinnyGemmConfig(4, 256, 1),  # 2.1 vs cuBLAS 3.4 us
++        8: SkinnyGemmConfig(8, 64, 2, k_unroll=4, static_k=2048),  # 3.1 vs cuBLAS 3.5 us
++    },
++    (1, 2048): {
++        1: SkinnyGemmConfig(1, 128, 1, k_unroll=4, vector_width=4, static_k=2048),  # 0.9 vs cuBLAS 2.9 us
++        2: SkinnyGemmConfig(2, 128, 1, k_unroll=4, vector_width=4, static_k=2048),  # 1.0 vs cuBLAS 2.0 us
++        3: SkinnyGemmConfig(3, 128, 1, k_unroll=4, vector_width=4, static_k=2048),  # 1.1 vs cuBLAS 2.0 us
++        4: SkinnyGemmConfig(4, 128, 1, k_unroll=4, vector_width=4, static_k=2048),  # 1.1 vs cuBLAS 2.1 us
++        8: SkinnyGemmConfig(8, 128, 1, k_unroll=4, vector_width=4, static_k=2048),  # 1.5 vs cuBLAS 2.1 us
++        12: SkinnyGemmConfig(12, 128, 1, k_unroll=4, vector_width=4, static_k=2048),  # 1.8 vs cuBLAS 2.6 us
++    },
++}
++
++
+ QWEN4_EXP_GEMM_PLANS_BY_CAPABILITY: dict[
+     tuple[int, int] | None, dict[tuple[int, int], dict[int, SkinnyGemmConfig]]
+ ] = {
+@@ -436,6 +524,7 @@
+     (10, 0): QWEN4_EXP_SM100_GEMM_PLANS,
+     (9, 0): QWEN4_EXP_SM90_GEMM_PLANS,
+     (12, 1): QWEN4_EXP_SM121_GEMM_PLANS,
++    (12, 0): QWEN4_EXP_SM120_GEMM_PLANS,
+ }
+ 
+ 

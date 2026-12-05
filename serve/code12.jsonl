@@ -1,0 +1,12 @@
+{"prompt": "Write a Python function that parses an ISO-8601 duration string like P3DT4H5M into total seconds. Include type hints and unit tests with pytest."}
+{"prompt": "Implement an LRU cache class in TypeScript with get/put in O(1), generic key and value types, and a short usage example."}
+{"prompt": "Write a SQL query that returns, for each customer, their three most recent orders with order total, using window functions. Explain the indexes you would add."}
+{"prompt": "Write a Rust function that merges k sorted Vec<i64> into one sorted Vec using a BinaryHeap. Include tests."}
+{"prompt": "Implement a thread-safe bounded blocking queue in Java with put and take, using ReentrantLock and Conditions. Add a small producer/consumer demo."}
+{"prompt": "Write a Go HTTP handler that accepts a JSON body with a list of URLs, fetches them concurrently with a limit of 5 in flight, and returns status codes. Handle timeouts."}
+{"prompt": "Write a bash script that finds the 10 largest files under a directory, prints human-readable sizes, and skips .git directories. Make it safe for filenames with spaces."}
+{"prompt": "Implement Dijkstra shortest paths in C++17 with an adjacency list and std::priority_queue, returning distances and the path to a target node."}
+{"prompt": "Write a Python asyncio rate limiter (token bucket) usable as an async context manager, with tests that do not rely on real sleeping."}
+{"prompt": "Refactor this idea into clean code: a React component that fetches paginated items from /api/items?page=N, shows a loading state, and supports infinite scroll. Use hooks and TypeScript."}
+{"prompt": "Write a Java parking garage system: classes for Garage, Level, Spot, Vehicle types, and a method to park and unpark with fee calculation. Include brief tests."}
+{"prompt": "Explain step by step how to compute a running 7-day average of daily sales in SQL on Postgres, then give the final query handling missing days."}

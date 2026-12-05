@@ -1,0 +1,232 @@
+diff --git a/vllm/config/speculative.py b/vllm/config/speculative.py
+index ea9411792..8d0bd0532 100644
+--- a/vllm/config/speculative.py
++++ b/vllm/config/speculative.py
+@@ -127,6 +127,7 @@ _QWEN3_OMNI_DSPARK_ARCHITECTURE = "Qwen3OmniDSparkModel"
+ _METHOD_SPECIFIC_OPTIONS = (
+     "dspark_draft_topk",
+     "draft_lm_head_quantization",
++    "draft_vocab_ids",
+     "index_share_for_mtp_iteration",
+     "xpress_topc",
+     "speculator_options",
+@@ -536,6 +537,14 @@ class SpeculativeConfig:
+     and per-token activation scales on the platform's FP8 linear kernel; "nvfp4" is
+     weight-only on the platform's W4A16 kernel. The target verifies with its
+     own head, so only the acceptance length can change."""
++    draft_vocab_ids: str | None = None
++    """Path to a file of token ids (.npy, .pt, .json list or whitespace/comma
++    separated .txt) that a drafter sharing the target lm_head (EAGLE, MTP) may
++    propose. The drafter computes logits only for these rows of the lm_head
++    (quantized with `draft_lm_head_quantization` if set) and maps the argmax back
++    to token ids, which shrinks the per-step lm_head read. Greedy draft selection
++    only. The target verifies with its own full head, so only the acceptance
++    length can change."""
+     use_local_argmax_reduction: bool = False
+     """Use vocab-parallel local argmax instead of all-gathering full logits
+     for draft token generation. Reduces communication from O(vocab_size) to
+@@ -736,6 +745,7 @@ class SpeculativeConfig:
+             "code_revision",
+             "index_share_for_mtp_iteration",
+             "draft_lm_head_quantization",
++            "draft_vocab_ids",
+             "use_local_argmax_reduction",
+             "prompt_lookup_max",
+             "prompt_lookup_min",
+diff --git a/vllm/model_executor/layers/quantization/online/lm_head.py b/vllm/model_executor/layers/quantization/online/lm_head.py
+index 6df34db05..4d05ee008 100644
+--- a/vllm/model_executor/layers/quantization/online/lm_head.py
++++ b/vllm/model_executor/layers/quantization/online/lm_head.py
+@@ -269,6 +269,102 @@ def _quantize_copy(lm_head: ParallelLMHead, quantization: str) -> ParallelLMHead
+     return head
+ 
+ 
++def load_token_ids(path: str) -> torch.Tensor:
++    """Sorted unique int64 token ids from a .npy/.pt/.json/.txt file."""
++    import json
++
++    import numpy as np
++
++    if path.endswith(".npy"):
++        ids = torch.from_numpy(np.load(path).astype(np.int64))
++    elif path.endswith((".pt", ".pth")):
++        obj = torch.load(path, map_location="cpu")
++        ids = (obj["ids"] if isinstance(obj, dict) else obj).to(torch.int64)
++    elif path.endswith(".json"):
++        with open(path) as f:
++            ids = torch.tensor(json.load(f), dtype=torch.int64)
++    else:
++        with open(path) as f:
++            ids = torch.tensor(
++                [int(t) for t in f.read().replace(",", " ").split()],
++                dtype=torch.int64,
++            )
++    # Sorted so that argmax ties resolve to the lowest token id, as over the
++    # full vocabulary.
++    return torch.unique(ids.flatten())
++
++
++@torch.no_grad()
++def subset_lm_head_copy(
++    lm_head: ParallelLMHead,
++    token_ids: torch.Tensor,
++    quantization: Literal["fp8", "nvfp4"] | None,
++) -> tuple[ParallelLMHead, torch.Tensor]:
++    """A ParallelLMHead over the rows `token_ids` of `lm_head` (unsharded only),
++    quantized if `quantization` is set, and the int64 table that maps a row of the
++    copy back to its token id. The copy is padded with repeats of the last id, so
++    the padding rows map to a real token and never win an argmax tie."""
++    if (
++        lm_head.tp_size != 1
++        or not isinstance(
++            lm_head.quant_method, (UnquantizedEmbeddingMethod, UnquantizedLinearMethod)
++        )
++        or getattr(lm_head, "bias", None) is not None
++        or lm_head.weight.dtype not in (torch.float16, torch.bfloat16)
++    ):
++        raise ValueError(
++            "draft_vocab_ids needs an unsharded, unquantized fp16/bf16 lm_head "
++            "without bias."
++        )
++    vocab = lm_head.org_vocab_size
++    if token_ids.numel() == 0 or token_ids.min() < 0 or token_ids.max() >= vocab:
++        raise ValueError(
++            f"draft_vocab_ids must be non-empty and within [0, {vocab}), got "
++            f"{token_ids.numel()} ids in [{token_ids.min()}, {token_ids.max()}]."
++        )
++    padding = lm_head_padding_size(1)
++    n = token_ids.numel()
++    n_pad = -(-n // padding) * padding
++    table = torch.cat([token_ids, token_ids[-1:].expand(n_pad - n)])
++    device = lm_head.weight.device
++    dtype = lm_head.weight.dtype
++    # Online methods take their output dtype from the default dtype, so build
++    # the method inside the model-dtype context too.
++    with set_default_torch_dtype(dtype):
++        method = (
++            _LM_HEAD_METHODS[quantization]()
++            if quantization is not None
++            else UnquantizedEmbeddingMethod()
++        )
++        head = ParallelLMHead(
++            n_pad,
++            lm_head.embedding_dim,
++            params_dtype=dtype,
++            org_num_embeddings=n_pad,
++            padding_size=padding,
++            prefix=lm_head.prefix,
++            disable_tp=True,
++            quant_method=method,
++        )
++    head.weight = torch.nn.Parameter(
++        lm_head.weight.data.index_select(0, table.to(device)).contiguous(),
++        requires_grad=False,
++    )
++    if quantization is not None:
++        head.quant_method.process_weights_after_loading(head)
++    for param in head.parameters(recurse=False):
++        if hasattr(param, "weight_loader"):
++            del param.weight_loader
++    logger.info(
++        "Draft vocabulary: %d of %d token ids (%d rows with padding), lm_head %s.",
++        n,
++        vocab,
++        n_pad,
++        quantization or "unquantized",
++    )
++    return head, table.to(device)
++
++
+ # Each quantized copy maps to the head it is derived from. Weak keys, and no
+ # module attribute, so the copy never owns the source as a submodule.
+ _SOURCES: WeakKeyDictionary[Module, tuple[ParallelLMHead, str]] = WeakKeyDictionary()
+diff --git a/vllm/v1/worker/gpu/spec_decode/eagle/config.py b/vllm/v1/worker/gpu/spec_decode/eagle/config.py
+index fe4296c6b..b7c4b321f 100644
+--- a/vllm/v1/worker/gpu/spec_decode/eagle/config.py
++++ b/vllm/v1/worker/gpu/spec_decode/eagle/config.py
+@@ -34,7 +34,7 @@ def check_draft_lm_head_quantization(spec: SpeculativeConfig) -> None:
+ class EagleSpeculatorConfig(DraftModelSpeculatorConfig):
+     base_method = "eagle"
+     speculator_class = "vllm.v1.worker.gpu.spec_decode.eagle.speculator.EagleSpeculator"
+-    supported_options = frozenset({"draft_lm_head_quantization"})
++    supported_options = frozenset({"draft_lm_head_quantization", "draft_vocab_ids"})
+     uses_target_hidden_states = True
+     one_token_draft_decodes = True
+     supports_watermarking = True
+diff --git a/vllm/v1/worker/gpu/spec_decode/speculator.py b/vllm/v1/worker/gpu/spec_decode/speculator.py
+index 8ce2229fc..89a7862b8 100644
+--- a/vllm/v1/worker/gpu/spec_decode/speculator.py
++++ b/vllm/v1/worker/gpu/spec_decode/speculator.py
+@@ -307,6 +307,7 @@ class DraftModelSpeculator(BaseSpeculator):
+ 
+         self.model = self.load_draft_model(target_model, target_attn_layer_names)
+         self._validate_local_argmax_reduction()
++        self._init_draft_vocab(target_model)
+         if self.use_draft_logits:
+             self._init_draft_logits(target_model)
+ 
+@@ -597,9 +598,55 @@ class DraftModelSpeculator(BaseSpeculator):
+             "(communication: O(2*tp_size) vs O(vocab_size))."
+         )
+ 
++    def _init_draft_vocab(self, target_model: nn.Module) -> None:
++        """Restrict greedy drafts to `draft_vocab_ids` (see SpeculativeConfig)."""
++        self.draft_vocab_head = None
++        self.draft_vocab_table = None
++        path = self.speculative_config.draft_vocab_ids
++        if path is None:
++            return
++        if self.use_draft_logits or self.use_acceptance_estimator:
++            raise ValueError(
++                "draft_vocab_ids needs greedy draft selection without adaptive "
++                "verification: full-vocabulary draft logits are never computed."
++            )
++        if self.use_local_argmax_reduction:
++            raise ValueError(
++                "draft_vocab_ids is not compatible with use_local_argmax_reduction."
++            )
++        if self.draft_watermarker is not None:
++            raise ValueError("draft_vocab_ids is not compatible with watermarking.")
++        from vllm.model_executor.layers.quantization.online.lm_head import (
++            load_token_ids,
++            subset_lm_head_copy,
++        )
++        from vllm.model_executor.layers.logits_processor import LogitsProcessor
++        from vllm.v1.worker.gpu.spec_decode.eagle.utils import get_target_lm_head
++
++        target_lm = (
++            target_model.get_language_model()
++            if hasattr(target_model, "get_language_model")
++            else target_model
++        )
++        source = get_target_lm_head(target_model, target_lm)
++        if source is None or getattr(self.model, "lm_head", None) is None:
++            raise ValueError(
++                "draft_vocab_ids needs a drafter that shares the target lm_head."
++            )
++        self.draft_vocab_head, self.draft_vocab_table = subset_lm_head_copy(
++            source,
++            load_token_ids(path),
++            self.speculative_config.draft_lm_head_quantization,
++        )
++        self.draft_vocab_logits = LogitsProcessor(self.draft_vocab_table.numel())
++
+     def compute_draft_logits(
+         self, hidden_states: torch.Tensor, spec_step_idx: int
+     ) -> torch.Tensor:
++        if getattr(self, "draft_vocab_head", None) is not None:
++            # Logits over the draft vocabulary; rows map to token ids through
++            # draft_vocab_table (applied in sample_draft).
++            return self.draft_vocab_logits(self.draft_vocab_head, hidden_states)
+         return self.model.compute_logits(hidden_states)
+ 
+     def get_draft_top_tokens(
+@@ -653,6 +700,8 @@ class DraftModelSpeculator(BaseSpeculator):
+             )
+         else:
+             sampled = greedy_argmax(logits)
++            if (table := getattr(self, "draft_vocab_table", None)) is not None:
++                sampled = table[sampled]
+         self._maybe_predict_acceptance(logits, idx_mapping, draft_step)
+         return sampled
+ 
