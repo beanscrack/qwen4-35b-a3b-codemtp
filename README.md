@@ -39,8 +39,16 @@ Scripts assume a `/workspace/qwen4` working directory, the vLLM build in `/tmp/q
 | + draft vocab 49K, FP8 draft head, Marlin MoE | original | 304.5 | 738.8 | 2.39 |
 | + draft vocab 49K, FP8 draft head, Marlin MoE | coding | **354.0** | **798.7** | 2.80 |
 
-Long-context coding prompts (mean 15.3K tokens, 1 request, stock settings): acceptance length 2.92 → 3.59, 291 → 354 tok/s.
-GSM8K-200 (thinking off): acceptance length 2.90 → 3.44, accuracy unchanged.
+Other settings, original head → coding head:
+
+- **Long-context coding prompts** (mean 15.3K tokens, 1 request, stock settings): acceptance length 2.92 → 3.59, 291 → 354 tok/s.
+- **GSM8K-200, thinking off:** acceptance length 2.90 → 3.44, accuracy unchanged.
+- **GSM8K-200, thinking on** (32 requests): acceptance length 2.89 → 3.37, 2,004 → 2,254 tok/s.
+- **Multilingual prompts** (zh, ja, ru, es, fr, ko, ar; vLLM with [#67897](https://github.com/vllm-project/vllm/pull/67897) 32K static + 16K dynamic draft rows, Marlin MoE): acceptance length 2.20 → 2.45, 262 → 298 tok/s at 1 request, 622 → 701 at 4.
+- **Sampling at temperature 1.0** (top_p 0.95, top_k 20): acceptance length 2.24 → 2.51. At 1 request, 239 → 266 tok/s on stock settings (+12%) and 275 → 312 with the draft-vocab stack (+14%).
+- **llama.cpp** (master `a105b19`, NVFP4 GGUF, `-md` draft GGUF, `--spec-type draft-mtp`, 3 drafts, 1 request): 52% → 73% of draft tokens accepted on code, 162 → 194 tok/s (+20%); 137 → 161 tok/s on multilingual prompts (+17%). The draft GGUF is `Qwen4-35B-A3B-MTP-coding-BF16.gguf` in [beanscrack/Qwen4-35B-A3B-NVFP4-GGUF](https://huggingface.co/beanscrack/Qwen4-35B-A3B-NVFP4-GGUF).
+
+For comparison, the [RadixArk DFlash2 drafter](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) (vLLM support in review: [#66787](https://github.com/vllm-project/vllm/pull/66787)) with K=3 was about 10% faster than this head on stock settings, on a second, faster card. With the draft-vocab stack this head was still fastest on code. Details are in the Hugging Face card.
 
 Held-out offline acceptance per draft step: 0.84 / 0.49 / 0.18 / 0.05 for the original head and 0.83 / 0.65 / 0.51 / 0.38 for the coding head (tokens per cycle 2.56 → 3.37).
 
