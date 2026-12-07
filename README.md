@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B: coding MTP head and vLLM serving notes
 
-This repository has the code behind [beanscrack/Qwen4-35B-A3B-NVFP4-CodeMTP](https://huggingface.co/beanscrack/Qwen4-35B-A3B-NVFP4-CodeMTP), which is [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) in NVFP4 with its MTP draft head fine-tuned for coding. The head was trained by self-distillation on the model's own outputs. It raises MTP acceptance length from 2.42 to 2.82 on coding and from 2.90 to 3.44 on GSM8K. On stock vLLM settings that is +15-17% decode throughput, with identical outputs, because the main model is unchanged.
+This repository has the code behind [beanscrack/Qwen4-35B-A3B-NVFP4-CodeMTP](https://huggingface.co/beanscrack/Qwen4-35B-A3B-NVFP4-CodeMTP), which is [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) in NVFP4 with its MTP draft head fine-tuned for coding. The head was trained by self-distillation on the model's own outputs. It raises MTP acceptance length from 2.69 to 3.24 on coding and from 2.90 to 3.44 on GSM8K. On stock vLLM settings that is +14-15% decode throughput, with identical outputs, because the main model is unchanged.
 
 It is the Qwen4 port of [swift-flashnext-inference](https://github.com/beanscrack/swift-flashnext-inference) (Qwen3.8 Flash-Next). Results and the model card are on the Hugging Face page.
 
@@ -32,23 +32,25 @@ Scripts assume a `/workspace/qwen4` working directory, the vLLM build in `/tmp/q
 
 ## Results (RTX PRO 6000 Blackwell, MTP k=3, thinking off)
 
+The `vllm bench serve` numbers first published here were measured with thinking on by mistake: with `--backend openai-chat`, vLLM's benchmark client silently drops `--chat-template-kwargs` (fix in [vllm-project/vllm#72293](https://github.com/vllm-project/vllm/pull/72293)). `serve/q4_arm.sh` now passes the flag through `--extra-body`, and the rows below were rerun with thinking off. The GSM8K, long-context and llama.cpp numbers used other clients and were not affected.
+
 | setting | head | 1 request tok/s | 4 requests tok/s | acceptance length |
 |---|---|---|---|---|
-| stock vLLM | original | 254.7 | 624.7 | 2.42 |
-| stock vLLM | coding | **297.3** | **719.1** | 2.82 |
-| + draft vocab 49K, FP8 draft head, Marlin MoE | original | 304.5 | 738.8 | 2.39 |
-| + draft vocab 49K, FP8 draft head, Marlin MoE | coding | **354.0** | **798.7** | 2.80 |
+| stock vLLM | original | 280.9 | 700.8 | 2.69 |
+| stock vLLM | coding | **323.8** | **801.9** | 3.24 |
+| + draft vocab 49K, FP8 draft head, Marlin MoE | original | 318.1 | 766.5 | 2.66 |
+| + draft vocab 49K, FP8 draft head, Marlin MoE | coding | **394.6** | **852.7** | 3.18 |
 
 Other settings, original head → coding head:
 
 - **Long-context coding prompts** (mean 15.3K tokens, 1 request, stock settings): acceptance length 2.92 → 3.59, 291 → 354 tok/s.
 - **GSM8K-200, thinking off:** acceptance length 2.90 → 3.44, accuracy unchanged.
 - **GSM8K-200, thinking on** (32 requests): acceptance length 2.89 → 3.37, 2,004 → 2,254 tok/s.
-- **Multilingual prompts** (zh, ja, ru, es, fr, ko, ar; vLLM with [#67897](https://github.com/vllm-project/vllm/pull/67897) 32K static + 16K dynamic draft rows, Marlin MoE): acceptance length 2.20 → 2.45, 262 → 298 tok/s at 1 request, 622 → 701 at 4.
-- **Sampling at temperature 1.0** (top_p 0.95, top_k 20): acceptance length 2.24 → 2.51. At 1 request, 239 → 266 tok/s on stock settings (+12%) and 275 → 312 with the draft-vocab stack (+14%).
+- **Multilingual prompts** (zh, ja, ru, es, fr, ko, ar; vLLM with [#67897](https://github.com/vllm-project/vllm/pull/67897) 32K static + 16K dynamic draft rows, Marlin MoE): acceptance length 2.18 → 2.47, 259 → 292 tok/s at 1 request, 642 → 668 at 4.
+- **Sampling at temperature 1.0** (top_p 0.95, top_k 20): acceptance length 2.60 → 3.10. At 1 request, 273 → 313 tok/s on stock settings (+15%) and 328 → 363 with the draft-vocab stack (+11%).
 - **llama.cpp** (master `a105b19`, NVFP4 GGUF, `-md` draft GGUF, `--spec-type draft-mtp`, 3 drafts, 1 request): 52% → 73% of draft tokens accepted on code, 162 → 194 tok/s (+20%); 137 → 161 tok/s on multilingual prompts (+17%). The draft GGUF is `Qwen4-35B-A3B-MTP-coding-BF16.gguf` in [beanscrack/Qwen4-35B-A3B-NVFP4-GGUF](https://huggingface.co/beanscrack/Qwen4-35B-A3B-NVFP4-GGUF).
 
-For comparison, the [RadixArk DFlash2 drafter](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) (vLLM support in review: [#66787](https://github.com/vllm-project/vllm/pull/66787)) with K=3 was about 10% faster than this head on stock settings, on a second, faster card. With the draft-vocab stack this head was still fastest on code. Details are in the Hugging Face card.
+For comparison, the [RadixArk DFlash2 drafter](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) (vLLM support in review: [#66787](https://github.com/vllm-project/vllm/pull/66787)) was faster than this head on stock settings, on a second, faster card: about 10% with K=3, and 37% at 1 request with K=7. With the draft-vocab stack this head was fastest at 4 requests, but DFlash2 K=7 was still faster at 1 request. Details are in the Hugging Face card.
 
 Held-out offline acceptance per draft step: 0.84 / 0.49 / 0.18 / 0.05 for the original head and 0.83 / 0.65 / 0.51 / 0.38 for the coding head (tokens per cycle 2.56 → 3.37).
 

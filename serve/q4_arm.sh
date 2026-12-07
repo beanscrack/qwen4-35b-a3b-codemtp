@@ -54,14 +54,14 @@ curl -sf -m 2 http://127.0.0.1:8013/v1/models > /dev/null || { echo "ARM_FAILED 
 # warm-up (not recorded)
 vllm bench serve --backend openai-chat --endpoint /v1/chat/completions --base-url http://127.0.0.1:8013 \
   --model qwen4 --tokenizer "$MODEL" --trust-remote-code --dataset-name custom --dataset-path $R/code12.jsonl \
-  --custom-output-len 128 --chat-template-kwargs '{"enable_thinking": false}' --num-prompts 4 \
+  --custom-output-len 128 --extra-body '{"chat_template_kwargs": {"enable_thinking": false}}' --num-prompts 4 \
   --max-concurrency 4 --ignore-eos --temperature 0 > "$OUT/warmup.txt" 2>&1
 for r in $(seq 1 "$REPS"); do
   for c in $CONCS; do
     n=$(( c == 1 ? 12 : 4 * c ))
     vllm bench serve --backend openai-chat --endpoint /v1/chat/completions --base-url http://127.0.0.1:8013 \
       --model qwen4 --tokenizer "$MODEL" --trust-remote-code --dataset-name custom --dataset-path $R/code12.jsonl \
-      --custom-output-len 512 --chat-template-kwargs '{"enable_thinking": false}' --num-prompts $n \
+      --custom-output-len 512 --extra-body '{"chat_template_kwargs": {"enable_thinking": false}}' --num-prompts $n \
       --max-concurrency $c --ignore-eos --temperature 0 > "$OUT/bench-c$c-r$r.txt" 2>&1
   done
 done
