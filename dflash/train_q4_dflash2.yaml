@@ -1,0 +1,57 @@
+# Fine-tune RadixArk/Qwen4-35B-A3B-Dflash2 on Qwen4-35B-A3B-NVFP4's own coding generations (offline features).
+model:
+  target_model_path: /workspace/qwen4/nvfp4-vllm
+  target_backend: sglang
+  embedding_key: model.language_model.embed_tokens.weight
+  lm_head_key: lm_head.weight
+  torch_dtype: bfloat16
+
+initialization:
+  checkpoint: /tmp/q4-dfft/radix-canonical
+
+data:
+  hidden_states_path: /tmp/q4-dfft/feat/train
+  eval_hidden_states_path: /tmp/q4-dfft/feat/heldout
+  max_length: 2560
+  cache_dir: /tmp/q4-dfft/cache
+
+training:
+  loss:
+    execution:
+      chunk_size: 128
+      checkpoint: false
+    terms:
+      token:
+        kind: lk_lambda
+        options: {}
+      selector:
+        coefficient: 1.0
+  weighting:
+    kind: dpace
+    alpha: 0.5
+  num_epochs: 2
+  batch_size: 1
+  accumulation_steps: 4
+  learning_rate: 1.0e-4
+  warmup_ratio: 0.03
+  max_grad_norm: 1.0
+  attention_backend: flex_attention
+  objective_options:
+    num_anchors: 512
+    selector_warmup_ratio: 0.0
+    selector_ramp_ratio: 0.0
+  save_interval: 250
+  eval_interval: 250
+  max_checkpoints: 4
+  log_interval: 10
+  dist_timeout: 30
+  seed: 42
+
+run_id: q4-dflash2-code-ft
+output_dir: /tmp/q4-dfft/runs/q4-dflash2-code-ft
+
+deployment:
+  mode: local_colocated
+  trainer:
+    nnodes: 1
+    nproc_per_node: 1

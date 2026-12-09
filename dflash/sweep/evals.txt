@@ -1,0 +1,11 @@
+radix.gen rc=0 'eval/avg_acc': 0.5101513106485757 'eval/simulated_acc_len': 3.099983533673637 
+ft1.gen rc=0 'eval/avg_acc': 0.5116099547725604 'eval/simulated_acc_len': 3.1352708710686645 
+full-lr1e4-e2.gen rc=0 'eval/avg_acc': 0.5112287182401554 'eval/simulated_acc_len': 3.1367528404412974 
+full-lr3e4-e2.gen rc=0 'eval/avg_acc': 0.5056380384078047 'eval/simulated_acc_len': 3.088918162357978 
+full-lr1e4-e4.gen rc=0 'eval/avg_acc': 0.5086950344533636 'eval/simulated_acc_len': 3.1118392886547013 
+mix-lr1e4-e2.gen rc=0 'eval/avg_acc': 0.5161847931614217 'eval/simulated_acc_len': 3.1966079367693068 
+mix-lr3e4-e2.gen rc=0 'eval/avg_acc': 0.5110061329355213 'eval/simulated_acc_len': 3.1423184587518525 
+wise0.5-full-lr1e4-e2.code rc=0 'eval/avg_acc': 0.6156262686797997 'eval/simulated_acc_len': 3.9120293909467794 
+wise0.5-full-lr1e4-e2.gen rc=0 'eval/avg_acc': 0.512218512467145 'eval/simulated_acc_len': 3.1354355343322906 
+wise0.75-full-lr1e4-e2.code rc=0 'eval/avg_acc': 0.6184745555190391 'eval/simulated_acc_len': 3.9408698192277014 
+wise0.75-full-lr1e4-e2.gen rc=0 'eval/avg_acc': 0.5121948331794179 'eval/simulated_acc_len': 3.13810307920303 
